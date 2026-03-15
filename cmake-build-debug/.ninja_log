@@ -1,0 +1,22 @@
+# ninja log v5
+3	619	7952965163357751	CMakeFiles/untitled135.dir/LexicAnalysis.cpp.obj	2e2281f484eb30eb
+8	567	7952965162837664	CMakeFiles/untitled135.dir/main.cpp.obj	ac702d81c4591b06
+3	200	7952974556132752	untitled135.exe	bc1828d88220a7b3
+12	608	7952965163257742	CMakeFiles/untitled135.dir/Command.cpp.obj	e8d5148b629c731d
+3	1111	7952974452339387	CMakeFiles/untitled135.dir/Commands.cpp.obj	2cf9050f68f04bcc
+16	407	7952965161227261	CMakeFiles/untitled135.dir/PromptState.cpp.obj	85233d418182189f
+21	1033	7952965167508752	CMakeFiles/untitled135.dir/Executor.cpp.obj	2be300f4ff3c526b
+9	645	7952974447675760	CMakeFiles/untitled135.dir/InputStream.cpp.obj	87ac9a05f505c7bc
+26	591	7952986551600629	CMakeFiles/untitled135.dir/OutputSink.cpp.obj	325f24682fab175
+17	593	7952986551610633	CMakeFiles/untitled135.dir/ErrorSink.cpp.obj	ed880e063530bc95
+3	757	7952986553271001	CMakeFiles/untitled135.dir/LexicAnalysis.cpp.obj	2e2281f484eb30eb
+13	795	7952986553661079	CMakeFiles/untitled135.dir/InputStream.cpp.obj	87ac9a05f505c7bc
+9	864	7952986554351383	CMakeFiles/untitled135.dir/Command.cpp.obj	e8d5148b629c731d
+32	1232	7952986558002058	CMakeFiles/untitled135.dir/Executor.cpp.obj	2be300f4ff3c526b
+21	1286	7952986558572203	CMakeFiles/untitled135.dir/Commands.cpp.obj	2cf9050f68f04bcc
+1286	1542	7952986561085218	untitled135.exe	c60fc1d07a429a40
+26	1186	7952999974268478	CMakeFiles/untitled135.dir/Commands.cpp.obj	2cf9050f68f04bcc
+1187	1485	7952999977232817	untitled135.exe	c60fc1d07a429a40
+4	443	7953004978330371	CMakeFiles/untitled135.dir/main.cpp.obj	ac702d81c4591b06
+10	1073	7953004984621773	CMakeFiles/untitled135.dir/Commands.cpp.obj	2cf9050f68f04bcc
+3	222	7953005136725264	untitled135.exe	c60fc1d07a429a40
