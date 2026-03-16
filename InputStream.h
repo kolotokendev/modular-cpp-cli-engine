@@ -18,7 +18,7 @@ public:
     virtual ~InputStream() = default;
     virtual bool hasMore() = 0;
     virtual bool getChar(char &ch) = 0;
-    virtual bool readAll(std::string &output, std::string &errorMessage) = 0;
+    virtual std::string readAll() = 0;
     virtual std::istream *underlyingIStream() { return nullptr; }
 };
 
@@ -27,7 +27,7 @@ public:
     explicit ConsoleInput(std::istream &input);
     bool hasMore() override;
     bool getChar(char &ch) override;
-    bool readAll(std::string &output, std::string &errorMessage) override;
+    std::string readAll() override;
     std::istream *underlyingIStream() override;
 
 private:
@@ -39,7 +39,7 @@ public:
     explicit FileInput(std::string fileName);
     bool hasMore() override;
     bool getChar(char &ch) override;
-    bool readAll(std::string &output, std::string &errorMessage) override;
+    std::string readAll() override;
 
 private:
     std::string fileName;
@@ -51,7 +51,7 @@ public:
     explicit StringInput(std::string content);
     bool hasMore() override;
     bool getChar(char &ch) override;
-    bool readAll(std::string &output, std::string &errorMessage) override;
+    std::string readAll() override;
 
 private:
     std::string content;

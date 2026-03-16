@@ -7,12 +7,13 @@
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "Token.h"
 
 class LexicAnalysis {
 public:
-    static LexResult tokenize(const std::string &line);
+    static std::vector<Token> tokenize(const std::string &line);
     static void parseLine(const std::string &line);
     static void parseLine(const std::string &line, std::istream &input, std::ostream &output, std::ostream &error);
 

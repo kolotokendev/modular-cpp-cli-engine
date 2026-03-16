@@ -20,11 +20,4 @@ struct Token {
     int end;
 };
 
-struct LexResult {
-    bool ok = true;
-    std::vector<Token> tokens;
-    int errorPosition = -1;
-    std::string errorMessage;
-};
-
 #endif //UNTITLED135_TOKEN_H

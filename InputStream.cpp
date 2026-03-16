@@ -1,4 +1,5 @@
 #include "InputStream.h"
+#include "InterpreterExceptions.h"
 
 #include <utility>
 
@@ -26,8 +27,8 @@ bool ConsoleInput::getChar(char &ch) {
     return static_cast<bool>(input.get(ch));
 }
 
-bool ConsoleInput::readAll(std::string &output, std::string &errorMessage) {
-    output.clear();
+std::string ConsoleInput::readAll() {
+    std::string output;
 
     char ch;
     while (hasMore()) {
@@ -38,16 +39,14 @@ bool ConsoleInput::readAll(std::string &output, std::string &errorMessage) {
     }
 
     if (!input.eof() && input.fail()) {
-        errorMessage = "Greska pri citanju ulaza";
-        return false;
+        throw IoException("Greska pri citanju ulaza");
     }
 
     if (input.eof()) {
         input.clear();
     }
 
-    errorMessage.clear();
-    return true;
+    return output;
 }
 
 FileInput::FileInput(std::string fileName) : fileName(std::move(fileName)), file(this->fileName) {
@@ -78,13 +77,12 @@ bool FileInput::getChar(char &ch) {
     return static_cast<bool>(file.get(ch));
 }
 
-bool FileInput::readAll(std::string &output, std::string &errorMessage) {
+std::string FileInput::readAll() {
     if (!file.is_open()) {
-        errorMessage = "Ne mogu da otvorim ulazni fajl";
-        return false;
+        throw IoException("Ne mogu da otvorim ulazni fajl");
     }
 
-    output.clear();
+    std::string output;
     char ch;
     while (hasMore()) {
         if (!getChar(ch)) {
@@ -94,12 +92,10 @@ bool FileInput::readAll(std::string &output, std::string &errorMessage) {
     }
 
     if (!file.eof() && file.fail()) {
-        errorMessage = "Greska pri citanju ulaznog fajla";
-        return false;
+        throw IoException("Greska pri citanju ulaznog fajla");
     }
 
-    errorMessage.clear();
-    return true;
+    return output;
 }
 
 StringInput::StringInput(std::string content) : content(std::move(content)) {
@@ -119,8 +115,8 @@ bool StringInput::getChar(char &ch) {
     return true;
 }
 
-bool StringInput::readAll(std::string &output, std::string &errorMessage) {
-    output.clear();
+std::string StringInput::readAll() {
+    std::string output;
 
     char ch;
     while (hasMore()) {
@@ -130,8 +126,7 @@ bool StringInput::readAll(std::string &output, std::string &errorMessage) {
         output.push_back(ch);
     }
 
-    errorMessage.clear();
-    return true;
+    return output;
 }
 
 std::unique_ptr<InputStream> createInputStream(InputMode mode, std::istream &consoleInput, const std::string &source) {
@@ -144,5 +139,5 @@ std::unique_ptr<InputStream> createInputStream(InputMode mode, std::istream &con
             return std::make_unique<StringInput>(source);
     }
 
-    return nullptr;
+    throw IoException("Nepodrzan tip ulaznog toka");
 }

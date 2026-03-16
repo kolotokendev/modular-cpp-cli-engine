@@ -3,6 +3,7 @@
 #include "Commands.h"
 #include "ErrorSink.h"
 #include "InputStream.h"
+#include "InterpreterExceptions.h"
 #include "OutputSink.h"
 
 #include <cctype>
@@ -58,21 +59,6 @@ static int findFirstInvalidCharacterPosition(const std::string &line) {
         }
     }
     return -1;
-}
-
-static void printError(std::ostream &error, const std::string &line, const std::string &message, int position) {
-    error << "Error - " << message;
-    if (position >= 0) {
-        error << " (pozicija " << (position + 1) << ")";
-    }
-    error << '\n';
-    error << line << '\n';
-    if (position >= 0) {
-        for (int i = 0; i < position; ++i) {
-            error << ' ';
-        }
-        error << "^\n";
-    }
 }
 
 static bool tokenHasOnlyLetters(const Token &token, int &position) {
@@ -194,7 +180,7 @@ static CommandSemantics resolveCommandSemantics(CommandType commandType, const s
     return semantics;
 }
 
-static bool dispatchCommand(
+static void dispatchCommand(
     CommandType commandType,
     const std::vector<Token> &tokens,
     const std::string &line,
@@ -205,87 +191,58 @@ static bool dispatchCommand(
     ConsoleInput inputAdapter(input);
     CommandExecutionContext context{inputAdapter, output, error, line, tokens};
 
+    std::unique_ptr<Command> command;
     switch (commandType) {
-        case CommandType::Echo: {
-            Command *command = createCommand(CommandType::Echo, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Prompt: {
-            Command *command = createCommand(CommandType::Prompt, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Time: {
-            Command *command = createCommand(CommandType::Time, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Date: {
-            Command *command = createCommand(CommandType::Date, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Touch: {
-            Command *command = createCommand(CommandType::Touch, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Truncate: {
-            Command *command = createCommand(CommandType::Truncate, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Rm: {
-            Command *command = createCommand(CommandType::Rm, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Wc: {
-            Command *command = createCommand(CommandType::Wc, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Tr: {
-            Command *command = createCommand(CommandType::Tr, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Head: {
-            Command *command = createCommand(CommandType::Head, context);
-            command->execute();
-            delete command;
-            return true;
-        }
-        case CommandType::Batch: {
-            Command *command = createCommand(CommandType::Batch, context);
-            command->execute();
-            delete command;
-            return true;
-        }
+        case CommandType::Echo:
+            command.reset(createCommand(CommandType::Echo, context));
+            break;
+        case CommandType::Prompt:
+            command.reset(createCommand(CommandType::Prompt, context));
+            break;
+        case CommandType::Time:
+            command.reset(createCommand(CommandType::Time, context));
+            break;
+        case CommandType::Date:
+            command.reset(createCommand(CommandType::Date, context));
+            break;
+        case CommandType::Touch:
+            command.reset(createCommand(CommandType::Touch, context));
+            break;
+        case CommandType::Truncate:
+            command.reset(createCommand(CommandType::Truncate, context));
+            break;
+        case CommandType::Rm:
+            command.reset(createCommand(CommandType::Rm, context));
+            break;
+        case CommandType::Wc:
+            command.reset(createCommand(CommandType::Wc, context));
+            break;
+        case CommandType::Tr:
+            command.reset(createCommand(CommandType::Tr, context));
+            break;
+        case CommandType::Head:
+            command.reset(createCommand(CommandType::Head, context));
+            break;
+        case CommandType::Batch:
+            command.reset(createCommand(CommandType::Batch, context));
+            break;
     }
 
-    return false;
+    if (!command) {
+        throw SemanticException("Greska pri izvrsavanju komande", line, tokens.empty() ? -1 : tokens.front().start);
+    }
+
+    command->execute();
 }
 
-static bool splitSegments(const std::vector<Token> &tokens, std::vector<std::vector<Token>> &segments, std::ostream &error, const std::string &line) {
+static void splitSegments(const std::vector<Token> &tokens, std::vector<std::vector<Token>> &segments, const std::string &line) {
     segments.clear();
     std::vector<Token> current;
 
     for (const Token &token : tokens) {
         if (token.type == TokenType::Pipe) {
             if (current.empty()) {
-                printError(error, line, "Prazna komanda u cevovodu", token.start);
-                return false;
+                throw SyntaxException("Prazna komanda u cevovodu", line, token.start);
             }
 
             segments.push_back(current);
@@ -297,36 +254,31 @@ static bool splitSegments(const std::vector<Token> &tokens, std::vector<std::vec
     }
 
     if (current.empty()) {
-        printError(error, line, "Prazna komanda u cevovodu", tokens.back().end);
-        return false;
+        throw SyntaxException("Prazna komanda u cevovodu", line, tokens.back().end);
     }
 
     segments.push_back(current);
-    return true;
 }
 
-static bool buildSegmentPlan(const std::vector<Token> &segment, SegmentPlan &plan, std::ostream &error, const std::string &line) {
+static void buildSegmentPlan(const std::vector<Token> &segment, SegmentPlan &plan, const std::string &line) {
     plan = {};
 
     for (size_t i = 0; i < segment.size(); ++i) {
         const Token &token = segment[i];
         if (token.type == TokenType::RedirectIn || token.type == TokenType::RedirectOut || token.type == TokenType::RedirectAppend) {
             if (i + 1 >= segment.size() || (segment[i + 1].type != TokenType::Word && segment[i + 1].type != TokenType::Quoted)) {
-                printError(error, line, "Nedostaje naziv fajla za redirekciju", token.start);
-                return false;
+                throw SyntaxException("Nedostaje naziv fajla za redirekciju", line, token.start);
             }
 
             if (token.type == TokenType::RedirectIn) {
                 if (plan.hasInputRedirect) {
-                    printError(error, line, "Ulazna redirekcija je vec zadata", token.start);
-                    return false;
+                    throw SyntaxException("Ulazna redirekcija je vec zadata", line, token.start);
                 }
                 plan.hasInputRedirect = true;
                 plan.inputFile = segment[i + 1].text;
             } else {
                 if (plan.hasOutputRedirect) {
-                    printError(error, line, "Izlazna redirekcija je vec zadata", token.start);
-                    return false;
+                    throw SyntaxException("Izlazna redirekcija je vec zadata", line, token.start);
                 }
                 plan.hasOutputRedirect = true;
                 plan.appendOutput = token.type == TokenType::RedirectAppend;
@@ -341,11 +293,8 @@ static bool buildSegmentPlan(const std::vector<Token> &segment, SegmentPlan &pla
     }
 
     if (plan.commandTokens.empty()) {
-        printError(error, line, "Nedostaje naziv komande", segment.front().start);
-        return false;
+        throw SyntaxException("Nedostaje naziv komande", line, segment.front().start);
     }
-
-    return true;
 }
 
 } // namespace
@@ -362,14 +311,11 @@ void Executor::execute(const std::vector<Token> &tokens, const std::string &line
 
     const int invalidPosition = findFirstInvalidCharacterPosition(line);
     if (invalidPosition >= 0) {
-        printError(error, line, "Nedozvoljen znak", invalidPosition);
-        return;
+        throw LexicalException("Nedozvoljen znak", line, invalidPosition);
     }
 
     std::vector<std::vector<Token>> segments;
-    if (!splitSegments(tokens, segments, error, line)) {
-        return;
-    }
+    splitSegments(tokens, segments, line);
 
     std::string pipelineBuffer;
     ConsoleError errorSink(error);
@@ -378,63 +324,51 @@ void Executor::execute(const std::vector<Token> &tokens, const std::string &line
         const bool isLastSegment = segmentIndex + 1 == segments.size();
 
         SegmentPlan plan;
-        if (!buildSegmentPlan(segments[segmentIndex], plan, error, line)) {
-            return;
-        }
+        buildSegmentPlan(segments[segmentIndex], plan, line);
 
         const Token &commandToken = plan.commandTokens.front();
         if (commandToken.type != TokenType::Word) {
-            printError(error, line, "Prvi token mora biti naziv komande", commandToken.start);
-            return;
+            throw SyntaxException("Prvi token mora biti naziv komande", line, commandToken.start);
         }
 
         int invalidNamePosition = -1;
         if (!tokenHasOnlyLetters(commandToken, invalidNamePosition)) {
-            printError(error, line, "Neispravan naziv komande", invalidNamePosition);
-            return;
+            throw LexicalException("Neispravan naziv komande", line, invalidNamePosition);
         }
 
         CommandType commandType;
         if (!toCommandType(commandToken.text, commandType)) {
-            printError(error, line, "Nepostojeca komanda", commandToken.start);
-            return;
+            throw SemanticException("Nepostojeca komanda", line, commandToken.start);
         }
 
         const CommandSemantics semantics = resolveCommandSemantics(commandType, plan.commandTokens);
 
         if (plan.hasInputRedirect && !semantics.hasInputStream) {
-            printError(error, line, "Komanda ne podrzava ulazni tok", commandToken.start);
-            return;
+            throw SemanticException("Komanda ne podrzava ulazni tok", line, commandToken.start);
         }
 
         if (plan.hasInputRedirect && semantics.hasExplicitInputArgument) {
-            printError(error, line, "Komanda sa argumentom za ulaz ne moze imati < redirekciju", commandToken.start);
-            return;
+            throw SemanticException("Komanda sa argumentom za ulaz ne moze imati < redirekciju", line, commandToken.start);
         }
 
         if (segmentIndex > 0 && !semantics.hasInputStream) {
-            printError(error, line, "Komanda bez ulaznog toka moze biti samo prva u cevovodu", commandToken.start);
-            return;
+            throw SemanticException("Komanda bez ulaznog toka moze biti samo prva u cevovodu", line, commandToken.start);
         }
 
         if (segmentIndex > 0 && semantics.hasExplicitInputArgument) {
-            printError(error, line, "Komanda u cevovodu ne sme definisati ulaz argumentom", commandToken.start);
-            return;
+            throw SemanticException("Komanda u cevovodu ne sme definisati ulaz argumentom", line, commandToken.start);
         }
 
         if (!isLastSegment && !semantics.hasOutputStream) {
-            printError(error, line, "Komanda bez izlaznog toka moze biti samo poslednja u cevovodu", commandToken.start);
-            return;
+            throw SemanticException("Komanda bez izlaznog toka moze biti samo poslednja u cevovodu", line, commandToken.start);
         }
 
         if (segmentIndex > 0 && plan.hasInputRedirect) {
-            printError(error, line, "Ulazna redirekcija nije dozvoljena u sredini cevovoda", commandToken.start);
-            return;
+            throw SemanticException("Ulazna redirekcija nije dozvoljena u sredini cevovoda", line, commandToken.start);
         }
 
         if (!isLastSegment && plan.hasOutputRedirect) {
-            printError(error, line, "Izlazna redirekcija je dozvoljena samo na kraju cevovoda", commandToken.start);
-            return;
+            throw SemanticException("Izlazna redirekcija je dozvoljena samo na kraju cevovoda", line, commandToken.start);
         }
 
         std::ifstream inputFile;
@@ -449,8 +383,7 @@ void Executor::execute(const std::vector<Token> &tokens, const std::string &line
         if (plan.hasInputRedirect) {
             inputFile.open(plan.inputFile);
             if (!inputFile.is_open()) {
-                printError(error, line, "Ne mogu da otvorim ulazni fajl", commandToken.start);
-                return;
+                throw IoException("Ne mogu da otvorim ulazni fajl", line, commandToken.start);
             }
             segmentInput = &inputFile;
         }
@@ -463,17 +396,13 @@ void Executor::execute(const std::vector<Token> &tokens, const std::string &line
         } else if (plan.hasOutputRedirect) {
             segmentOutput = std::make_unique<FileOutput>(plan.outputFile, plan.appendOutput);
             if (!segmentOutput->isValid()) {
-                printError(error, line, segmentOutput->errorMessage(), commandToken.start);
-                return;
+                throw IoException(segmentOutput->errorMessage(), line, commandToken.start);
             }
         } else {
             segmentOutput = std::make_unique<ConsoleOutput>(output);
         }
 
-        if (!dispatchCommand(commandType, plan.commandTokens, line, *segmentInput, *segmentOutput, errorSink)) {
-            printError(error, line, "Greska pri izvrsavanju komande", commandToken.start);
-            return;
-        }
+        dispatchCommand(commandType, plan.commandTokens, line, *segmentInput, *segmentOutput, errorSink);
 
         if (!isLastSegment) {
             pipelineBuffer = pipelineOutput.str();

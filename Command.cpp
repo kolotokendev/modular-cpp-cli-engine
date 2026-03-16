@@ -1,5 +1,7 @@
 #include "Command.h"
 
+#include "InterpreterExceptions.h"
+
 #include <cctype>
 #include <utility>
 #include <vector>
@@ -7,7 +9,8 @@
 Command::Command(CommandExecutionContext context) : context(std::move(context)) {
 }
 
-bool Command::extractArguments(std::vector<std::string> &args, int &errorPosition, std::string &errorMessage) const {
+std::vector<std::string> Command::extractArguments() const {
+    std::vector<std::string> args;
     args.clear();
 
     for (size_t i = 1; i < context.tokens.size(); ++i) {
@@ -17,16 +20,17 @@ bool Command::extractArguments(std::vector<std::string> &args, int &errorPositio
             continue;
         }
 
-        errorPosition = token.start;
-        errorMessage = "Nedozvoljen token u argumentima komande";
-        return false;
+        throw CommandValidationException("Nedozvoljen token u argumentima komande", context.originalLine, token.start);
     }
 
-    errorPosition = -1;
-    errorMessage.clear();
-    return true;
+    return args;
 }
 
-void Command::printError(const std::string &message) const {
-    context.error.stream() << "Error - " << message << '\n';
+[[noreturn]] void Command::printError(const std::string &message) const {
+    int position = -1;
+    if (!context.tokens.empty()) {
+        position = context.tokens.front().start;
+    }
+
+    throw CommandValidationException(message, context.originalLine, position);
 }

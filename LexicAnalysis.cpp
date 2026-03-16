@@ -1,6 +1,7 @@
 #include "LexicAnalysis.h"
 
 #include "Executor.h"
+#include "InterpreterExceptions.h"
 
 namespace {
 
@@ -8,15 +9,15 @@ static bool isWhite(char ch) {
     return ch == ' ' || ch == '\t' || ch == '\r';
 }
 
-static void printLexError(const std::string &line, std::ostream &error, const LexResult &lexResult) {
-    error << "Error - " << lexResult.errorMessage;
-    if (lexResult.errorPosition >= 0) {
-        error << " (pozicija " << (lexResult.errorPosition + 1) << ")";
+static void printLexError(const std::string &line, std::ostream &error, const std::string &message, int errorPosition) {
+    error << "Error - " << message;
+    if (errorPosition >= 0) {
+        error << " (pozicija " << (errorPosition + 1) << ")";
     }
     error << '\n';
     error << line << '\n';
-    if (lexResult.errorPosition >= 0) {
-        for (int i = 0; i < lexResult.errorPosition; ++i) {
+    if (errorPosition >= 0) {
+        for (int i = 0; i < errorPosition; ++i) {
             error << ' ';
         }
         error << "^\n";
@@ -25,8 +26,8 @@ static void printLexError(const std::string &line, std::ostream &error, const Le
 
 } // namespace
 
-LexResult LexicAnalysis::tokenize(const std::string &line) {
-    LexResult result;
+std::vector<Token> LexicAnalysis::tokenize(const std::string &line) {
+    std::vector<Token> tokens;
 
     int index = 0;
     const int n = static_cast<int>(line.size());
@@ -38,23 +39,23 @@ LexResult LexicAnalysis::tokenize(const std::string &line) {
         }
 
         if (line[index] == '|') {
-            result.tokens.push_back({TokenType::Pipe, "|", index, index});
+            tokens.push_back({TokenType::Pipe, "|", index, index});
             ++index;
             continue;
         }
 
         if (line[index] == '<') {
-            result.tokens.push_back({TokenType::RedirectIn, "<", index, index});
+            tokens.push_back({TokenType::RedirectIn, "<", index, index});
             ++index;
             continue;
         }
 
         if (line[index] == '>') {
             if (index + 1 < n && line[index + 1] == '>') {
-                result.tokens.push_back({TokenType::RedirectAppend, ">>", index, index + 1});
+                tokens.push_back({TokenType::RedirectAppend, ">>", index, index + 1});
                 index += 2;
             } else {
-                result.tokens.push_back({TokenType::RedirectOut, ">", index, index});
+                tokens.push_back({TokenType::RedirectOut, ">", index, index});
                 ++index;
             }
             continue;
@@ -77,13 +78,10 @@ LexResult LexicAnalysis::tokenize(const std::string &line) {
             }
 
             if (!closed) {
-                result.ok = false;
-                result.errorPosition = start;
-                result.errorMessage = "Nedostaje zatvarajuci navodnik";
-                return result;
+                throw LexicalException("Nedostaje zatvarajuci navodnik", line, start);
             }
 
-            result.tokens.push_back({TokenType::Quoted, text, start, index});
+            tokens.push_back({TokenType::Quoted, text, start, index});
             ++index;
             continue;
         }
@@ -96,16 +94,13 @@ LexResult LexicAnalysis::tokenize(const std::string &line) {
         }
 
         if (text.empty()) {
-            result.ok = false;
-            result.errorPosition = start;
-            result.errorMessage = "Neocekivan znak";
-            return result;
+            throw LexicalException("Neocekivan znak", line, start);
         }
 
-        result.tokens.push_back({TokenType::Word, text, start, index - 1});
+        tokens.push_back({TokenType::Word, text, start, index - 1});
     }
 
-    return result;
+    return tokens;
 }
 
 void LexicAnalysis::parseLine(const std::string &line) {
@@ -113,11 +108,17 @@ void LexicAnalysis::parseLine(const std::string &line) {
 }
 
 void LexicAnalysis::parseLine(const std::string &line, std::istream &input, std::ostream &output, std::ostream &error) {
-    LexResult lexResult = tokenize(line);
-    if (!lexResult.ok) {
-        printLexError(line, error, lexResult);
-        return;
+    try {
+        std::vector<Token> tokens = tokenize(line);
+        Executor::getInstance().execute(tokens, line, input, output, error);
+    } catch (const InterpreterException &exception) {
+        printLexError(
+            exception.getLine().empty() ? line : exception.getLine(),
+            error,
+            exception.what(),
+            exception.getPosition()
+        );
+    } catch (const std::exception &exception) {
+        printLexError(line, error, exception.what(), -1);
     }
-
-    Executor::getInstance().execute(lexResult.tokens, line, input, output, error);
 }

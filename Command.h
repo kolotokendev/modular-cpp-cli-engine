@@ -42,8 +42,8 @@ public:
 protected:
     CommandExecutionContext context;
 
-    bool extractArguments(std::vector<std::string> &args, int &errorPosition, std::string &errorMessage) const;
-    void printError(const std::string &message) const;
+    std::vector<std::string> extractArguments() const;
+    [[noreturn]] void printError(const std::string &message) const;
 };
 
 #endif //UNTITLED135_COMMAND_H
