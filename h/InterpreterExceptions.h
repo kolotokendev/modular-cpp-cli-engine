@@ -3,6 +3,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 class InterpreterException : public std::runtime_error {
 public:
@@ -26,6 +27,20 @@ private:
 class LexicalException final : public InterpreterException {
 public:
     using InterpreterException::InterpreterException;
+};
+
+class InvalidCharactersException final : public InterpreterException {
+public:
+    InvalidCharactersException(std::string message, std::string line, std::vector<int> positions)
+        : InterpreterException(std::move(message), std::move(line), -1), positions(std::move(positions)) {
+    }
+
+    const std::vector<int> &getPositions() const {
+        return positions;
+    }
+
+private:
+    std::vector<int> positions;
 };
 
 class SyntaxException final : public InterpreterException {

@@ -41,9 +41,15 @@ public:
 
 protected:
     CommandExecutionContext context;
+    void initializeArgumentsOnce();
+    virtual void setArguments() = 0;
 
     std::vector<std::string> extractArguments() const;
     [[noreturn]] void printError(const std::string &message) const;
+    [[noreturn]] void printRuntimeError(const std::string &message) const;
+
+private:
+    bool argumentsInitialized = false;
 };
 
 #endif //UNTITLED135_COMMAND_H

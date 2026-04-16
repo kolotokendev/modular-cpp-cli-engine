@@ -12,6 +12,10 @@ public:
 
 private:
     PromptState() = default;
+    PromptState(const PromptState &) = delete;
+    PromptState &operator=(const PromptState &) = delete;
+    PromptState(PromptState &&) = delete;
+    PromptState &operator=(PromptState &&) = delete;
 
     std::string prompt = "$";
 };

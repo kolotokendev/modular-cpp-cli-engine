@@ -9,6 +9,13 @@
 Command::Command(CommandExecutionContext context) : context(std::move(context)) {
 }
 
+void Command::initializeArgumentsOnce() {
+    if (!argumentsInitialized) {
+        setArguments();
+        argumentsInitialized = true;
+    }
+}
+
 std::vector<std::string> Command::extractArguments() const {
     std::vector<std::string> args;
     args.clear();
@@ -33,4 +40,8 @@ std::vector<std::string> Command::extractArguments() const {
     }
 
     throw CommandValidationException(message, context.originalLine, position);
+}
+
+[[noreturn]] void Command::printRuntimeError(const std::string &message) const {
+    throw CommandValidationException(message);
 }

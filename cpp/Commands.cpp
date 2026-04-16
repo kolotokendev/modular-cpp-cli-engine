@@ -1,5 +1,6 @@
 #include "Commands.h"
 #include "InputStream.h"
+#include "InterpreterExceptions.h"
 #include "LexicAnalysis.h"
 #include "PromptState.h"
 
@@ -60,6 +61,24 @@ static std::size_t countCharsWithoutNewLine(const std::string &text) {
     return count;
 }
 
+static std::vector<Token> extractWordOrQuotedArgs(const CommandExecutionContext &context) {
+    std::vector<Token> args;
+    for (size_t i = 1; i < context.tokens.size(); ++i) {
+        if (context.tokens[i].type != TokenType::Word && context.tokens[i].type != TokenType::Quoted) {
+            int position = -1;
+            if (!context.tokens.empty()) {
+                position = context.tokens.front().start;
+            }
+
+            throw CommandValidationException("Nedozvoljen token u argumentima komande", context.originalLine, position);
+        }
+
+        args.push_back(context.tokens[i]);
+    }
+
+    return args;
+}
+
 static std::istream &resolveBaseInputStream(CommandExecutionContext &context) {
     std::istream *stream = context.inputStream.underlyingIStream();
     if (stream != nullptr) {
@@ -67,6 +86,10 @@ static std::istream &resolveBaseInputStream(CommandExecutionContext &context) {
     }
 
     return std::cin;
+}
+
+static bool isConsoleOutput(CommandExecutionContext &context) {
+    return &context.output.stream() == &std::cout;
 }
 
 static std::unique_ptr<InputStream> buildInputStreamFromOptionalArgument(
@@ -154,28 +177,45 @@ public:
     }
 
     void execute() override {
-        std::vector<Token> args;
-        for (size_t i = 1; i < context.tokens.size(); ++i) {
-            if (context.tokens[i].type != TokenType::Word && context.tokens[i].type != TokenType::Quoted) {
-                printError("Nedozvoljen token u argumentima komande");
-            }
-            args.push_back(context.tokens[i]);
-        }
-
-        if (args.size() > 1) {
-            printError("echo prima najvise jedan argument");
-        }
-
+        initializeArgumentsOnce();
         std::istream &baseInput = resolveBaseInputStream(context);
-        std::unique_ptr<InputStream> inputStream = buildInputStreamFromOptionalArgument(args, 0, baseInput);
         std::string inputText;
-        if (inputStream) {
+        if (hasInputArgument) {
+            std::unique_ptr<InputStream> inputStream;
+            if (inputArgumentIsQuoted) {
+                inputStream = createInputStream(InputMode::String, baseInput, inputArgumentText);
+            } else {
+                inputStream = createInputStream(InputMode::File, baseInput, inputArgumentText);
+            }
+
             inputText = inputStream->readAll();
         } else {
             inputText = context.inputStream.readAll();
         }
 
-        context.output.stream() << inputText;
+        std::ostream &out = context.output.stream();
+        out << inputText;
+        if (isConsoleOutput(context) && (inputText.empty() || inputText.back() != '\n')) {
+            out << '\n';
+        }
+    }
+
+private:
+    bool hasInputArgument = false;
+    bool inputArgumentIsQuoted = false;
+    std::string inputArgumentText;
+
+    void setArguments() override {
+        const std::vector<Token> args = extractWordOrQuotedArgs(context);
+        if (args.size() > 1) {
+            printError("echo prima najvise jedan argument");
+        }
+
+        if (!args.empty()) {
+            hasInputArgument = true;
+            inputArgumentIsQuoted = args[0].type == TokenType::Quoted;
+            inputArgumentText = args[0].text;
+        }
     }
 };
 
@@ -185,13 +225,15 @@ public:
     }
 
     void execute() override {
-        std::vector<Token> args;
-        for (size_t i = 1; i < context.tokens.size(); ++i) {
-            if (context.tokens[i].type != TokenType::Word && context.tokens[i].type != TokenType::Quoted) {
-                printError("Nedozvoljen token u argumentima komande");
-            }
-            args.push_back(context.tokens[i]);
-        }
+        initializeArgumentsOnce();
+        PromptState::getInstance().setPrompt(promptText);
+    }
+
+private:
+    std::string promptText;
+
+    void setArguments() override {
+        const std::vector<Token> args = extractWordOrQuotedArgs(context);
 
         if (args.size() != 1) {
             printError("prompt zahteva tacno jedan argument");
@@ -201,7 +243,7 @@ public:
             printError("prompt argument mora biti u navodnicima");
         }
 
-        PromptState::getInstance().setPrompt(args[0].text);
+        promptText = args[0].text;
     }
 };
 
@@ -211,21 +253,28 @@ public:
     }
 
     void execute() override {
-        const std::vector<std::string> args = extractArguments();
-
-        if (!args.empty()) {
-            printError("time ne prima argumente");
-        }
-
+        initializeArgumentsOnce();
         const std::time_t now = std::time(nullptr);
         std::tm *tm = std::localtime(&now);
         if (tm == nullptr) {
-            printError("Nije moguce procitati vreme");
+            printRuntimeError("Nije moguce procitati vreme");
         }
 
         char buffer[16];
         std::strftime(buffer, sizeof(buffer), "%H:%M:%S", tm);
-        context.output.stream() << buffer << '\n';
+        std::ostream &out = context.output.stream();
+        out << buffer;
+        if (isConsoleOutput(context)) {
+            out << '\n';
+        }
+    }
+
+private:
+    void setArguments() override {
+        const std::vector<std::string> args = extractArguments();
+        if (!args.empty()) {
+            printError("time ne prima argumente");
+        }
     }
 };
 
@@ -235,21 +284,28 @@ public:
     }
 
     void execute() override {
-        const std::vector<std::string> args = extractArguments();
-
-        if (!args.empty()) {
-            printError("date ne prima argumente");
-        }
-
+        initializeArgumentsOnce();
         const std::time_t now = std::time(nullptr);
         std::tm *tm = std::localtime(&now);
         if (tm == nullptr) {
-            printError("Nije moguce procitati datum");
+            printRuntimeError("Nije moguce procitati datum");
         }
 
         char buffer[16];
         std::strftime(buffer, sizeof(buffer), "%Y-%m-%d", tm);
-        context.output.stream() << buffer << '\n';
+        std::ostream &out = context.output.stream();
+        out << buffer;
+        if (isConsoleOutput(context)) {
+            out << '\n';
+        }
+    }
+
+private:
+    void setArguments() override {
+        const std::vector<std::string> args = extractArguments();
+        if (!args.empty()) {
+            printError("date ne prima argumente");
+        }
     }
 };
 
@@ -259,21 +315,34 @@ public:
     }
 
     void execute() override {
-        const std::vector<std::string> args = extractArguments();
-
-        if (args.size() != 1) {
-            printError("touch zahteva tacno jedan argument");
-        }
-
-        const std::filesystem::path filePath(args[0]);
+        initializeArgumentsOnce();
+        const std::filesystem::path filePath(filePathText);
         if (std::filesystem::exists(filePath)) {
-            printError("Fajl vec postoji");
+            printRuntimeError("Fajl vec postoji");
         }
 
         std::ofstream outputFile(filePath);
         if (!outputFile.is_open()) {
-            printError("Nije moguce napraviti fajl");
+            printRuntimeError("Nije moguce napraviti fajl");
         }
+    }
+
+private:
+    std::string filePathText;
+
+    void setArguments() override {
+        const std::vector<Token> args = extractWordOrQuotedArgs(context);
+
+        if (args.size() != 1) {
+            int position = context.tokens.empty() ? -1 : context.tokens.front().start;
+            if (args.size() > 1) {
+                position = args[1].start;
+            }
+
+            throw CommandValidationException("touch zahteva tacno jedan argument", context.originalLine, position);
+        }
+
+        filePathText = args[0].text;
     }
 };
 
@@ -283,21 +352,29 @@ public:
     }
 
     void execute() override {
+        initializeArgumentsOnce();
+        const std::filesystem::path filePath(filePathText);
+        if (!std::filesystem::exists(filePath) || !std::filesystem::is_regular_file(filePath)) {
+            printRuntimeError("Fajl ne postoji");
+        }
+
+        std::ofstream outputFile(filePath, std::ios::trunc);
+        if (!outputFile.is_open()) {
+            printRuntimeError("Nije moguce obrisati sadrzaj fajla");
+        }
+    }
+
+private:
+    std::string filePathText;
+
+    void setArguments() override {
         const std::vector<std::string> args = extractArguments();
 
         if (args.size() != 1) {
             printError("truncate zahteva tacno jedan argument");
         }
 
-        const std::filesystem::path filePath(args[0]);
-        if (!std::filesystem::exists(filePath) || !std::filesystem::is_regular_file(filePath)) {
-            printError("Fajl ne postoji");
-        }
-
-        std::ofstream outputFile(filePath, std::ios::trunc);
-        if (!outputFile.is_open()) {
-            printError("Nije moguce obrisati sadrzaj fajla");
-        }
+        filePathText = args[0];
     }
 };
 
@@ -307,22 +384,30 @@ public:
     }
 
     void execute() override {
+        initializeArgumentsOnce();
+        const std::filesystem::path filePath(filePathText);
+        if (!std::filesystem::exists(filePath) || !std::filesystem::is_regular_file(filePath)) {
+            printRuntimeError("Fajl ne postoji");
+        }
+
+        std::error_code ec;
+        const bool removed = std::filesystem::remove(filePath, ec);
+        if (!removed || ec) {
+            printRuntimeError("Nije moguce obrisati fajl");
+        }
+    }
+
+private:
+    std::string filePathText;
+
+    void setArguments() override {
         const std::vector<std::string> args = extractArguments();
 
         if (args.size() != 1) {
             printError("rm zahteva tacno jedan argument");
         }
 
-        const std::filesystem::path filePath(args[0]);
-        if (!std::filesystem::exists(filePath) || !std::filesystem::is_regular_file(filePath)) {
-            printError("Fajl ne postoji");
-        }
-
-        std::error_code ec;
-        const bool removed = std::filesystem::remove(filePath, ec);
-        if (!removed || ec) {
-            printError("Nije moguce obrisati fajl");
-        }
+        filePathText = args[0];
     }
 };
 
@@ -332,17 +417,49 @@ public:
     }
 
     void execute() override {
+        initializeArgumentsOnce();
+        std::istream &baseInput = resolveBaseInputStream(context);
+        std::string inputText;
+        if (hasInputArgument) {
+            std::unique_ptr<InputStream> inputStream;
+            if (inputArgumentIsQuoted) {
+                inputStream = createInputStream(InputMode::String, baseInput, inputArgumentText);
+            } else {
+                inputStream = createInputStream(InputMode::File, baseInput, inputArgumentText);
+            }
+            inputText = inputStream->readAll();
+        } else {
+            inputText = context.inputStream.readAll();
+        }
+
+        if (countWordsMode) {
+            std::ostream &out = context.output.stream();
+            out << countWords(inputText);
+            if (isConsoleOutput(context)) {
+                out << '\n';
+            }
+            return;
+        }
+
+        std::ostream &out = context.output.stream();
+        out << countCharsWithoutNewLine(inputText);
+        if (isConsoleOutput(context)) {
+            out << '\n';
+        }
+    }
+
+private:
+    bool countWordsMode = false;
+    bool hasInputArgument = false;
+    bool inputArgumentIsQuoted = false;
+    std::string inputArgumentText;
+
+    void setArguments() override {
         if (context.tokens.empty()) {
             printError("Nedostaje komanda");
         }
 
-        std::vector<Token> args;
-        for (size_t i = 1; i < context.tokens.size(); ++i) {
-            if (context.tokens[i].type != TokenType::Word && context.tokens[i].type != TokenType::Quoted) {
-                printError("Nedozvoljen token u argumentima komande");
-            }
-            args.push_back(context.tokens[i]);
-        }
+        const std::vector<Token> args = extractWordOrQuotedArgs(context);
 
         if (args.empty() || args.size() > 2) {
             printError("wc format: wc -w|-c [argument]");
@@ -352,21 +469,13 @@ public:
             printError("wc opcija mora biti -w ili -c");
         }
 
-        std::istream &baseInput = resolveBaseInputStream(context);
-        std::unique_ptr<InputStream> inputStream = buildInputStreamFromOptionalArgument(args, 1, baseInput);
-        std::string inputText;
-        if (inputStream) {
-            inputText = inputStream->readAll();
-        } else {
-            inputText = context.inputStream.readAll();
-        }
+        countWordsMode = args[0].text == "-w";
 
-        if (args[0].text == "-w") {
-            context.output.stream() << countWords(inputText) << '\n';
-            return;
+        if (args.size() == 2) {
+            hasInputArgument = true;
+            inputArgumentIsQuoted = args[1].type == TokenType::Quoted;
+            inputArgumentText = args[1].text;
         }
-
-        context.output.stream() << countCharsWithoutNewLine(inputText) << '\n';
     }
 };
 
@@ -376,26 +485,52 @@ public:
     }
 
     void execute() override {
+        initializeArgumentsOnce();
+        std::istream &baseInput = resolveBaseInputStream(context);
+        std::string inputText;
+        if (hasInputArgument) {
+            std::unique_ptr<InputStream> inputStream;
+            if (inputArgumentIsQuoted) {
+                inputStream = createInputStream(InputMode::String, baseInput, inputArgumentText);
+            } else {
+                inputStream = createInputStream(InputMode::File, baseInput, inputArgumentText);
+            }
+            inputText = inputStream->readAll();
+        } else {
+            inputText = context.inputStream.readAll();
+        }
+
+        const std::string replacedText = replaceAllOccurrences(inputText, whatText, withText);
+        std::ostream &out = context.output.stream();
+        out << replacedText;
+        if (isConsoleOutput(context) && (replacedText.empty() || replacedText.back() != '\n')) {
+            out << '\n';
+        }
+    }
+
+private:
+    bool hasInputArgument = false;
+    bool inputArgumentIsQuoted = false;
+    std::string inputArgumentText;
+    std::string whatText;
+    std::string withText;
+
+    void setArguments() override {
         if (context.tokens.empty()) {
             printError("Nedostaje komanda");
         }
 
-        std::vector<Token> args;
-        for (size_t i = 1; i < context.tokens.size(); ++i) {
-            if (context.tokens[i].type != TokenType::Word && context.tokens[i].type != TokenType::Quoted) {
-                printError("Nedozvoljen token u argumentima komande");
-            }
-            args.push_back(context.tokens[i]);
-        }
+        const std::vector<Token> args = extractWordOrQuotedArgs(context);
 
         if (args.size() < 2 || args.size() > 4) {
             printError("tr format: tr [argument] -what [with]");
         }
 
         std::size_t index = 0;
-        bool hasInputArgument = false;
         if (!isTrWhatPrefixAt(args, index)) {
             hasInputArgument = true;
+            inputArgumentIsQuoted = args[index].type == TokenType::Quoted;
+            inputArgumentText = args[index].text;
             ++index;
         }
 
@@ -403,41 +538,25 @@ public:
             printError("tr zahteva -\"what\" bez razmaka");
         }
 
-        const std::string what = args[index + 1].text;
-        if (what.empty()) {
+        whatText = args[index + 1].text;
+        if (whatText.empty()) {
             printError("tr what ne sme biti prazan");
         }
 
         index += 2;
-        std::string with;
+        withText.clear();
         if (index < args.size()) {
             if (args[index].type != TokenType::Quoted) {
                 printError("tr with argument mora biti u navodnicima");
             }
 
-            with = args[index].text;
+            withText = args[index].text;
             ++index;
         }
 
         if (index != args.size()) {
             printError("tr ima previse argumenata");
         }
-
-        std::vector<Token> inputArgs;
-        if (hasInputArgument) {
-            inputArgs.push_back(args[0]);
-        }
-
-        std::istream &baseInput = resolveBaseInputStream(context);
-        std::unique_ptr<InputStream> inputStream = buildInputStreamFromOptionalArgument(inputArgs, 0, baseInput);
-        std::string inputText;
-        if (inputStream) {
-            inputText = inputStream->readAll();
-        } else {
-            inputText = context.inputStream.readAll();
-        }
-
-        context.output.stream() << replaceAllOccurrences(inputText, what, with);
     }
 };
 
@@ -447,17 +566,41 @@ public:
     }
 
     void execute() override {
+        initializeArgumentsOnce();
+        std::istream &baseInput = resolveBaseInputStream(context);
+        std::string inputText;
+        if (hasInputArgument) {
+            std::unique_ptr<InputStream> inputStream;
+            if (inputArgumentIsQuoted) {
+                inputStream = createInputStream(InputMode::String, baseInput, inputArgumentText);
+            } else {
+                inputStream = createInputStream(InputMode::File, baseInput, inputArgumentText);
+            }
+            inputText = inputStream->readAll();
+        } else {
+            inputText = context.inputStream.readAll();
+        }
+
+        const std::string headText = firstNLines(inputText, lineCount);
+        std::ostream &out = context.output.stream();
+        out << headText;
+        if (isConsoleOutput(context) && (headText.empty() || headText.back() != '\n')) {
+            out << '\n';
+        }
+    }
+
+private:
+    std::size_t lineCount = 0;
+    bool hasInputArgument = false;
+    bool inputArgumentIsQuoted = false;
+    std::string inputArgumentText;
+
+    void setArguments() override {
         if (context.tokens.empty()) {
             printError("Nedostaje komanda");
         }
 
-        std::vector<Token> args;
-        for (size_t i = 1; i < context.tokens.size(); ++i) {
-            if (context.tokens[i].type != TokenType::Word && context.tokens[i].type != TokenType::Quoted) {
-                printError("Nedozvoljen token u argumentima komande");
-            }
-            args.push_back(context.tokens[i]);
-        }
+        const std::vector<Token> args = extractWordOrQuotedArgs(context);
 
         if (args.empty() || args.size() > 2) {
             printError("head format: head -ncount [argument]");
@@ -472,18 +615,13 @@ public:
             printError("head count mora imati do 5 cifara");
         }
 
-        const std::size_t lineCount = static_cast<std::size_t>(std::stoul(countText));
+        lineCount = static_cast<std::size_t>(std::stoul(countText));
 
-        std::istream &baseInput = resolveBaseInputStream(context);
-        std::unique_ptr<InputStream> inputStream = buildInputStreamFromOptionalArgument(args, 1, baseInput);
-        std::string inputText;
-        if (inputStream) {
-            inputText = inputStream->readAll();
-        } else {
-            inputText = context.inputStream.readAll();
+        if (args.size() == 2) {
+            hasInputArgument = true;
+            inputArgumentIsQuoted = args[1].type == TokenType::Quoted;
+            inputArgumentText = args[1].text;
         }
-
-        context.output.stream() << firstNLines(inputText, lineCount);
     }
 };
 
@@ -493,15 +631,10 @@ public:
     }
 
     void execute() override {
-        const std::vector<std::string> args = extractArguments();
-
-        if (args.size() != 1) {
-            printError("batch zahteva tacno jedan argument");
-        }
-
-        std::ifstream batchFile(args[0]);
+        initializeArgumentsOnce();
+        std::ifstream batchFile(batchFilePath);
         if (!batchFile.is_open()) {
-            printError("Ne mogu da otvorim batch fajl");
+            printRuntimeError("Ne mogu da otvorim batch fajl");
         }
 
         std::string line;
@@ -513,6 +646,19 @@ public:
             std::istream &baseInput = resolveBaseInputStream(context);
             LexicAnalysis::parseLine(line, baseInput, context.output.stream(), context.error.stream());
         }
+    }
+
+private:
+    std::string batchFilePath;
+
+    void setArguments() override {
+        const std::vector<std::string> args = extractArguments();
+
+        if (args.size() != 1) {
+            printError("batch zahteva tacno jedan argument");
+        }
+
+        batchFilePath = args[0];
     }
 };
 

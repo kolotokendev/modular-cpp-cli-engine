@@ -24,6 +24,41 @@ static void printLexError(const std::string &line, std::ostream &error, const st
     }
 }
 
+static void printLexErrorPositions(
+    const std::string &line,
+    std::ostream &error,
+    const std::string &message,
+    const std::vector<int> &errorPositions
+) {
+    error << "Error - " << message << '\n';
+    error << line << '\n';
+
+    if (errorPositions.empty()) {
+        return;
+    }
+
+    std::string markers(line.size(), ' ');
+    int lastMarked = -1;
+    for (int position : errorPositions) {
+        if (position < 0 || position >= static_cast<int>(markers.size())) {
+            continue;
+        }
+
+        markers[static_cast<std::size_t>(position)] = '^';
+        if (position > lastMarked) {
+            lastMarked = position;
+        }
+    }
+
+    if (lastMarked >= 0) {
+        error << markers.substr(0, static_cast<std::size_t>(lastMarked + 1)) << '\n';
+    }
+}
+
+static void printSimpleError(std::ostream &error, const std::string &message) {
+    error << "Error - " << message << '\n';
+}
+
 } // namespace
 
 std::vector<Token> LexicAnalysis::tokenize(const std::string &line) {
@@ -111,14 +146,50 @@ void LexicAnalysis::parseLine(const std::string &line, std::istream &input, std:
     try {
         std::vector<Token> tokens = tokenize(line);
         Executor::getInstance().execute(tokens, line, input, output, error);
-    } catch (const InterpreterException &exception) {
+    } catch (const InvalidCharactersException &exception) {
+        printLexErrorPositions(
+            exception.getLine().empty() ? line : exception.getLine(),
+            error,
+            exception.what(),
+            exception.getPositions()
+        );
+    } catch (const LexicalException &exception) {
         printLexError(
             exception.getLine().empty() ? line : exception.getLine(),
             error,
             exception.what(),
             exception.getPosition()
         );
+    } catch (const SyntaxException &exception) {
+        printLexError(
+            exception.getLine().empty() ? line : exception.getLine(),
+            error,
+            exception.what(),
+            exception.getPosition()
+        );
+    } catch (const SemanticException &exception) {
+        printLexError(
+            exception.getLine().empty() ? line : exception.getLine(),
+            error,
+            exception.what(),
+            exception.getPosition()
+        );
+    } catch (const CommandValidationException &exception) {
+        if (exception.getPosition() >= 0) {
+            printLexError(
+                exception.getLine().empty() ? line : exception.getLine(),
+                error,
+                exception.what(),
+                exception.getPosition()
+            );
+        } else {
+            printSimpleError(error, exception.what());
+        }
+    } catch (const IoException &exception) {
+        printSimpleError(error, exception.what());
+    } catch (const InterpreterException &exception) {
+        printSimpleError(error, exception.what());
     } catch (const std::exception &exception) {
-        printLexError(line, error, exception.what(), -1);
+        printSimpleError(error, exception.what());
     }
 }

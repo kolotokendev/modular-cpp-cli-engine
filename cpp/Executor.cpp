@@ -41,8 +41,9 @@ static bool isAllowedCharacter(char ch) {
     }
 }
 
-static int findFirstInvalidCharacterPosition(const std::string &line) {
+static std::vector<int> findInvalidCharacterPositions(const std::string &line) {
     bool inQuotes = false;
+    std::vector<int> invalidPositions;
 
     for (int i = 0; i < static_cast<int>(line.size()); ++i) {
         if (line[i] == '"') {
@@ -55,10 +56,11 @@ static int findFirstInvalidCharacterPosition(const std::string &line) {
         }
 
         if (!isAllowedCharacter(line[i])) {
-            return i;
+            invalidPositions.push_back(i);
         }
     }
-    return -1;
+
+    return invalidPositions;
 }
 
 static bool tokenHasOnlyLetters(const Token &token, int &position) {
@@ -309,9 +311,9 @@ void Executor::execute(const std::vector<Token> &tokens, const std::string &line
         return;
     }
 
-    const int invalidPosition = findFirstInvalidCharacterPosition(line);
-    if (invalidPosition >= 0) {
-        throw LexicalException("Nedozvoljen znak", line, invalidPosition);
+    const std::vector<int> invalidPositions = findInvalidCharacterPositions(line);
+    if (!invalidPositions.empty()) {
+        throw InvalidCharactersException("unexpected characters:", line, invalidPositions);
     }
 
     std::vector<std::vector<Token>> segments;
